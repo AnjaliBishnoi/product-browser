@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Product Browser</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, Segoe UI, Roboto, sans-serif; background: #f7f7f9; color: #1a1a1a; margin: 0; }
+    .app { max-width: 900px; margin: 0 auto; padding: 24px; }
+    h1 { font-size: 1.4rem; margin-bottom: 4px; }
+    .subtitle { color: #666; margin-top: 0; margin-bottom: 20px; font-size: 0.9rem; }
+    .controls { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
+    select, button { padding: 8px 12px; border-radius: 8px; border: 1px solid #ddd; background: white; font-size: 0.9rem; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.primary { background: #1a1a2e; color: white; border-color: #1a1a2e; }
+    .list { display: flex; flex-direction: column; gap: 8px; }
+    .card { background: white; border-radius: 10px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; border: 1px solid #eee; }
+    .card .name { font-weight: 600; }
+    .card .meta { color: #888; font-size: 0.8rem; margin-top: 2px; }
+    .price { font-weight: 600; }
+    .pill { background: #eef0ff; color: #3730a3; border-radius: 999px; padding: 2px 8px; font-size: 0.75rem; margin-left: 8px; }
+    .status { color: #888; font-size: 0.85rem; margin-top: 12px; }
+    .error { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Product Browser</h1>
+    <p class="subtitle">~200,000 products &middot; newest first &middot; keyset (cursor) pagination</p>
+
+    <div class="controls">
+      <select id="categorySelect">
+        <option value="">All categories</option>
+      </select>
+      <button id="simulateBtn">Simulate 50 inserts + 50 edits</button>
+    </div>
+
+    <p class="status" id="simulateMsg"></p>
+    <p class="error" id="errorMsg"></p>
+
+    <div class="list" id="productList"></div>
+
+    <div style="margin-top:16px;">
+      <button class="primary" id="loadMoreBtn">Load more</button>
+      <p class="status" id="endMsg" style="display:none;">No more products.</p>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+    let currentCategory = '';
+    let cursor = null;
+    let hasMore = true;
+    let loading = false;
+
+    const productList = document.getElementById('productList');
+    const loadMoreBtn = document.getElementById('loadMoreBtn');
+    const endMsg = document.getElementById('endMsg');
+    const errorMsg = document.getElementById('errorMsg');
+    const categorySelect = document.getElementById('categorySelect');
+    const simulateBtn = document.getElementById('simulateBtn');
+    const simulateMsg = document.getElementById('simulateMsg');
+
+    function renderProduct(p) {
+      const div = document.createElement('div');
+      div.className = 'card';
+      div.innerHTML = `
+        <div>
+          <div class="name">${p.name}<span class="pill">${p.category}</span></div>
+          <div class="meta">created ${new Date(p.createdAt).toLocaleString()}</div>
+        </div>
+        <div class="price">$${p.price.toFixed(2)}</div>
+      `;
+      return div;
+    }
+
+    async function loadCategories() {
+      const res = await fetch(`${API_BASE}/categories`);
+      const categories = await res.json();
+      categories.forEach((c) => {
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = c;
+        categorySelect.appendChild(opt);
+      });
+    }
+
+    async function loadPage(replace) {
+      if (loading) return;
+      loading = true;
+      errorMsg.textContent = '';
+      loadMoreBtn.disabled = true;
+
+      const params = new URLSearchParams({ limit: '20' });
+      if (currentCategory) params.set('category', currentCategory);
+      if (cursor) params.set('cursor', cursor);
+
+      try {
+        const res = await fetch(`${API_BASE}/products?${params.toString()}`);
+        if (!res.ok) throw new Error('Request failed');
+        const data = await res.json();
+
+        if (replace) productList.innerHTML = '';
+        data.products.forEach((p) => productList.appendChild(renderProduct(p)));
+
+        cursor = data.nextCursor;
+        hasMore = data.hasMore;
+        endMsg.style.display = hasMore ? 'none' : 'block';
+        loadMoreBtn.style.display = hasMore ? 'inline-block' : 'none';
+      } catch (err) {
+        errorMsg.textContent = 'Error: ' + err.message;
+      } finally {
+        loading = false;
+        loadMoreBtn.disabled = false;
+      }
+    }
+
+    categorySelect.addEventListener('change', () => {
+      currentCategory = categorySelect.value;
+      cursor = null;
+      loadPage(true);
+    });
+
+    loadMoreBtn.addEventListener('click', () => loadPage(false));
+
+    simulateBtn.addEventListener('click', async () => {
+      simulateBtn.disabled = true;
+      simulateMsg.textContent = 'Simulating...';
+      try {
+        const res = await fetch(`${API_BASE}/simulate-changes`, { method: 'POST' });
+        const data = await res.json();
+        simulateMsg.textContent = `Inserted ${data.inserted} new products & updated ${data.updatedExisting} existing ones. Keep clicking "Load more" below — no duplicates or gaps.`;
+      } catch {
+        simulateMsg.textContent = 'Simulation failed.';
+      } finally {
+        simulateBtn.disabled = false;
+      }
+    });
+
+    loadCategories();
+    loadPage(true);
+  </script>
+</body>
+</html>
